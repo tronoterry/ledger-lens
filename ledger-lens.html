@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ledger Lens — Crypto Analysis & Education</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0E1116; --panel:#161B22; --panel-2:#1B222B; --line:#232A33;
+    --ink:#E6EDF3; --muted:#8B97A6; --faint:#5A6675;
+    --amber:#E8B04B;
+    --up:#3FB950; --down:#F85149;
+    --mono:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  body{padding:18px;max-width:1180px;margin:0 auto;line-height:1.5}
+  a{color:var(--amber)}
+  .eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);font-family:var(--mono)}
+
+  /* Header */
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px;border-bottom:1px solid var(--line);padding-bottom:16px}
+  .brand h1{margin:.15em 0 0;font-size:24px;font-weight:650;letter-spacing:-.01em}
+  .brand h1 b{color:var(--amber);font-weight:650}
+  .badge{font-family:var(--mono);font-size:11px;color:var(--amber);border:1px solid rgba(232,176,75,.35);background:rgba(232,176,75,.07);padding:5px 9px;border-radius:6px;white-space:nowrap}
+
+  .grid{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start}
+  @media(max-width:880px){.grid{grid-template-columns:1fr}}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .panel + .panel{margin-top:16px}
+  .panel-title{font-size:13px;font-weight:600;letter-spacing:.02em;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .panel-title .dot{width:6px;height:6px;border-radius:50%;background:var(--amber)}
+
+  /* Coin + price readout */
+  .ticker{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+  .coinsel{display:flex;gap:6px}
+  .coinsel button{font-family:var(--mono);font-size:12px;background:var(--panel-2);color:var(--muted);border:1px solid var(--line);padding:7px 12px;border-radius:7px;cursor:pointer;transition:.12s}
+  .coinsel button:hover{color:var(--ink)}
+  .coinsel button[aria-pressed="true"]{color:#0E1116;background:var(--amber);border-color:var(--amber);font-weight:600}
+  .price{font-family:var(--mono);font-size:30px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+  .chg{font-family:var(--mono);font-size:14px;font-variant-numeric:tabular-nums;padding:3px 8px;border-radius:6px}
+  .chg.up{color:var(--up);background:rgba(63,185,80,.1)}
+  .chg.down{color:var(--down);background:rgba(248,81,73,.1)}
+  .live{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .live .pulse{width:7px;height:7px;border-radius:50%;background:var(--up);box-shadow:0 0 0 0 rgba(63,185,80,.6);animation:pulse 2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(63,185,80,.5)}70%{box-shadow:0 0 0 7px rgba(63,185,80,0)}100%{box-shadow:0 0 0 0 rgba(63,185,80,0)}}
+  @media(prefers-reduced-motion:reduce){.live .pulse{animation:none}}
+
+  /* Chart controls */
+  .controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .tf{display:flex;gap:4px;flex-wrap:wrap}
+  .tf button{font-family:var(--mono);font-size:12px;background:transparent;color:var(--muted);border:1px solid var(--line);padding:6px 10px;border-radius:6px;cursor:pointer;transition:.12s}
+  .tf button:hover{color:var(--ink);border-color:var(--faint)}
+  .tf button[aria-pressed="true"]{color:var(--amber);border-color:rgba(232,176,75,.5);background:rgba(232,176,75,.08)}
+  .scaletoggle{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .switch{position:relative;width:88px;height:28px;background:var(--panel-2);border:1px solid var(--line);border-radius:7px;cursor:pointer;display:flex;font-family:var(--mono);font-size:11px}
+  .switch span{flex:1;display:flex;align-items:center;justify-content:center;z-index:2;color:var(--muted);transition:.15s}
+  .switch span.on{color:#0E1116;font-weight:600}
+  .switch .knob{position:absolute;top:2px;left:2px;width:42px;height:22px;background:var(--amber);border-radius:5px;transition:.18s}
+  .switch[data-scale="logarithmic"] .knob{transform:translateX(42px)}
+  :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+  .chartwrap{position:relative;height:340px}
+  .chart-note{font-family:var(--mono);font-size:10.5px;color:var(--faint);margin-top:8px}
+
+  /* Pattern lens */
+  .pattern{border:1px solid var(--line);border-radius:9px;padding:11px 12px;margin-bottom:9px;background:var(--panel-2)}
+  .pattern summary{cursor:pointer;font-size:13px;font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}
+  .pattern summary::-webkit-details-marker{display:none}
+  .pattern summary .tag{font-family:var(--mono);font-size:10px;color:var(--muted);font-weight:400}
+  .pattern p{font-size:12.5px;color:var(--muted);margin:9px 0 0}
+  .pattern .lean{display:flex;gap:8px;margin-top:9px;font-family:var(--mono);font-size:11px}
+  .pattern .lean div{flex:1;padding:6px 8px;border-radius:6px}
+  .pattern .lean .bull{background:rgba(63,185,80,.08);color:var(--up)}
+  .pattern .lean .bear{background:rgba(248,81,73,.08);color:var(--down)}
+
+  /* Wallet watch */
+  .demoflag{font-family:var(--mono);font-size:10px;color:var(--amber);border:1px dashed rgba(232,176,75,.4);padding:2px 6px;border-radius:5px;margin-left:auto}
+  .wallet{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+  .wallet:last-child{border-bottom:none}
+  .wallet .av{width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#2a3340,#1b222b);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:13px;color:var(--amber);flex-shrink:0}
+  .wallet .meta{flex:1;min-width:0}
+  .wallet .name{font-size:12.5px;font-weight:600}
+  .wallet .sub{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+  .wallet .act{font-family:var(--mono);font-size:11px;text-align:right;white-space:nowrap}
+  .wallet .act .buy{color:var(--up)}
+  .wallet .act .sell{color:var(--down)}
+
+  footer{margin-top:22px;border-top:1px solid var(--line);padding-top:14px;color:var(--faint);font-size:11.5px}
+  footer b{color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="eyebrow">Crypto analysis · education</div>
+    <h1>Ledger&nbsp;<b>Lens</b></h1>
+  </div>
+  <div class="badge">⚠ Educational tool · Not financial advice</div>
+</header>
+
+<div class="grid">
+  <!-- MAIN: chart -->
+  <main>
+    <section class="panel">
+      <div class="ticker">
+        <div class="coinsel" role="group" aria-label="Select asset">
+          <button data-coin="bitcoin"  data-sym="BTC" aria-pressed="true">BTC</button>
+          <button data-coin="ethereum" data-sym="ETH" aria-pressed="false">ETH</button>
+          <button data-coin="solana"   data-sym="SOL" aria-pressed="false">SOL</button>
+        </div>
+        <div class="price" id="price">—</div>
+        <div class="chg up" id="chg">—</div>
+        <div class="live"><span class="pulse"></span><span id="livelabel">live · refreshes 30s</span></div>
+      </div>
+
+      <div class="controls">
+        <div class="tf" role="group" aria-label="Timeframe">
+          <button data-days="1"   aria-pressed="false">1D</button>
+          <button data-days="7"   aria-pressed="true">7D</button>
+          <button data-days="30"  aria-pressed="false">1M</button>
+          <button data-days="90"  aria-pressed="false">3M</button>
+          <button data-days="365" aria-pressed="false">1Y</button>
+          <button data-days="max" aria-pressed="false">Max</button>
+        </div>
+        <div class="scaletoggle">
+          <span>scale</span>
+          <div class="switch" id="scaleSwitch" data-scale="linear" role="switch" aria-checked="false" tabindex="0" aria-label="Toggle logarithmic scale">
+            <span class="on">Linear</span><span>Log</span><div class="knob"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chartwrap"><canvas id="chart"></canvas></div>
+      <div class="chart-note" id="chartnote">Loading market data…</div>
+    </section>
+  </main>
+
+  <!-- SIDE -->
+  <aside>
+    <section class="panel">
+      <div class="panel-title"><span class="dot"></span>Pattern lens</div>
+      <details class="pattern" open>
+        <summary>Support &amp; resistance <span class="tag">structure</span></summary>
+        <p>Price levels where buying or selling has repeatedly stalled a move. Traders watch them because past reactions cluster there — but a "level" is a zone of interest, not a guarantee. Levels break more often than people expect.</p>
+        <div class="lean"><div class="bull">Bull: holds → bounce</div><div class="bear">Bear: breaks → flush</div></div>
+      </details>
+      <details class="pattern">
+        <summary>Head &amp; shoulders <span class="tag">reversal</span></summary>
+        <p>Three peaks, the middle highest, often read as a topping signal once the "neckline" breaks. Worth knowing — but it's a discretionary read, frequently invalidated, and only confirmable after the fact.</p>
+        <div class="lean"><div class="bull">Bull: neckline holds</div><div class="bear">Bear: neckline breaks</div></div>
+      </details>
+      <details class="pattern">
+        <summary>Short squeeze <span class="tag">positioning</span></summary>
+        <p>When heavily-shorted price rises, shorts buy back to cover, accelerating the move up. Real and fast when it happens — but timing it is guesswork, and most "squeeze" calls never trigger.</p>
+        <div class="lean"><div class="bull">Bull: forced covering</div><div class="bear">Bear: no fuel, fades</div></div>
+      </details>
+      <details class="pattern">
+        <summary>Macro &amp; flows <span class="tag">context</span></summary>
+        <p>Fed rate decisions, ETF inflows/outflows, and liquidity shifts move the whole market. Useful as context for <i>why</i> something is moving — not a switch you can use to predict the next candle.</p>
+        <div class="lean"><div class="bull">Bull: easing, inflows</div><div class="bear">Bear: tightening, outflows</div></div>
+      </details>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title"><span class="dot"></span>Wallet watch <span class="demoflag">DEMO DATA</span></div>
+      <div class="wallet"><div class="av">W1</div><div class="meta"><div class="name">whale.eth</div><div class="sub">0x7a…3f2 · 4m ago</div></div><div class="act"><span class="buy">+ BOUGHT</span><br>12.4 ETH</div></div>
+      <div class="wallet"><div class="av">W2</div><div class="meta"><div class="name">smart-money-7</div><div class="sub">0x9c…b81 · 18m ago</div></div><div class="act"><span class="buy">+ BOUGHT</span><br>$48k SOL</div></div>
+      <div class="wallet"><div class="av">W3</div><div class="meta"><div class="name">early.degen</div><div class="sub">0x4d…a05 · 41m ago</div></div><div class="act"><span class="sell">− SOLD</span><br>0.8 BTC</div></div>
+      <p style="font-size:11px;color:var(--faint);margin:11px 0 0;font-family:var(--mono);line-height:1.6">↑ Placeholder. Real tracking needs an on-chain data API (Etherscan / Arkham / Nansen) and a ranking pipeline. See notes below.</p>
+    </section>
+  </aside>
+</div>
+
+<footer>
+  <p><b>Ledger Lens is an educational charting tool.</b> It does not predict prices, generate buy/sell signals, or quote probabilities of any outcome. Crypto markets are volatile and you can lose your entire stake. Nothing here is financial, investment, or trading advice. Live data via CoinGecko's public API; if it's unavailable the chart shows clearly-labelled sample data so the interface still works.</p>
+</footer>
+
+<script>
+const FMT = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
+const FMT0 = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0});
+
+let state = { coin:'bitcoin', sym:'BTC', days:'7', scale:'linear', timer:null };
+let chart = null;
+
+function fmtPrice(v){ return v>=1000 ? FMT0.format(v) : FMT.format(v); }
+
+// ---- Synthetic fallback (clearly labelled in UI) ----
+function synth(coin, days){
+  const base = {bitcoin:67000, ethereum:3500, solana:155}[coin] || 100;
+  const n = days==='max'?400 : Math.max(24, Math.min(360, Math.round((+days)*(days<=1?288: days<=7?56: days<=30?24:6))));
+  let p = base*(0.82+Math.random()*0.2), out=[], now=Date.now(), span=(days==='max'?1825:(+days))*864e5;
+  for(let i=0;i<n;i++){
+    p *= 1 + (Math.random()-0.49)*0.018;
+    out.push([now - span*(1-i/n), p]);
+  }
+  return out;
+}
+
+async function fetchSeries(coin, days){
+  const url = `https://api.coingecko.com/api/v3/coins/${coin}/market_chart?vs_currency=usd&days=${days}`;
+  try{
+    const r = await fetch(url, {cache:'no-store'});
+    if(!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    if(!j.prices || !j.prices.length) throw new Error('empty');
+    return {data:j.prices, live:true};
+  }catch(e){
+    return {data:synth(coin,days), live:false};
+  }
+}
+
+function fmtLabel(ts, days){
+  const d=new Date(ts);
+  if(days==='1') return d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  if(days==='max'||+days>=90) return d.toLocaleDateString([], {month:'short',year:'2-digit'});
+  return d.toLocaleDateString([], {month:'short',day:'numeric'});
+}
+
+function render(series, days, scale){
+  const labels = series.map(p=>fmtLabel(p[0],days));
+  const data = series.map(p=>p[1]);
+  const cfg = {
+    type:'line',
+    data:{ labels, datasets:[{
+      data, borderColor:'#E8B04B', borderWidth:1.6, pointRadius:0,
+      fill:true, tension:.15,
+      backgroundColor:(ctx)=>{ const c=ctx.chart.ctx, g=c.createLinearGradient(0,0,0,340);
+        g.addColorStop(0,'rgba(232,176,75,.22)'); g.addColorStop(1,'rgba(232,176,75,0)'); return g; }
+    }]},
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:300},
+      interaction:{intersect:false, mode:'index'},
+      plugins:{ legend:{display:false}, tooltip:{
+        backgroundColor:'#0E1116', borderColor:'#232A33', borderWidth:1, titleColor:'#8B97A6', bodyColor:'#E6EDF3',
+        callbacks:{ label:(c)=>fmtPrice(c.parsed.y) }
+      }},
+      scales:{
+        x:{ grid:{color:'rgba(35,42,51,.5)'}, ticks:{color:'#5A6675',maxTicksLimit:7,font:{family:'monospace',size:10}} },
+        y:{ type:scale, position:'right', grid:{color:'rgba(35,42,51,.5)'},
+            ticks:{color:'#5A6675',font:{family:'monospace',size:10},callback:(v)=>fmtPrice(v)} }
+      }
+    }
+  };
+  if(chart) chart.destroy();
+  chart = new Chart(document.getElementById('chart'), cfg);
+}
+
+function updateReadout(series, live){
+  const first=series[0][1], last=series[series.length-1][1];
+  const pct=((last-first)/first)*100;
+  document.getElementById('price').textContent = fmtPrice(last);
+  const chg=document.getElementById('chg');
+  chg.textContent = (pct>=0?'▲ ':'▼ ')+pct.toFixed(2)+'%';
+  chg.className = 'chg '+(pct>=0?'up':'down');
+  document.getElementById('livelabel').textContent = live ? 'live · refreshes 30s' : 'sample data · API offline';
+  document.querySelector('.live .pulse').style.background = live ? 'var(--up)' : 'var(--faint)';
+}
+
+async function load(){
+  document.getElementById('chartnote').textContent = 'Loading '+state.sym+'…';
+  const {data, live} = await fetchSeries(state.coin, state.days);
+  render(data, state.days, state.scale);
+  updateReadout(data, live);
+  const tfTxt={'1':'intraday','7':'7-day','30':'1-month','90':'3-month','365':'1-year','max':'full-history'}[state.days];
+  document.getElementById('chartnote').textContent =
+    `${state.sym} · ${tfTxt} · ${state.scale} scale · ${data.length} points` +
+    (live?'':' · ⚠ showing sample data, live API unreachable');
+}
+
+// ---- Controls ----
+document.querySelectorAll('.coinsel button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.coinsel button').forEach(x=>x.setAttribute('aria-pressed','false'));
+  b.setAttribute('aria-pressed','true');
+  state.coin=b.dataset.coin; state.sym=b.dataset.sym; load();
+}));
+document.querySelectorAll('.tf button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tf button').forEach(x=>x.setAttribute('aria-pressed','false'));
+  b.setAttribute('aria-pressed','true');
+  state.days=b.dataset.days; load();
+}));
+const sw=document.getElementById('scaleSwitch');
+function toggleScale(){
+  state.scale = state.scale==='linear'?'logarithmic':'linear';
+  sw.dataset.scale=state.scale; sw.setAttribute('aria-checked', state.scale==='logarithmic');
+  sw.querySelectorAll('span').forEach((s,i)=>s.classList.toggle('on',(i===0)===(state.scale==='linear')));
+  if(chart){ chart.options.scales.y.type=state.scale; chart.update(); }
+  document.getElementById('chartnote').textContent =
+    document.getElementById('chartnote').textContent.replace(/(linear|logarithmic) scale/, state.scale+' scale');
+}
+sw.addEventListener('click',toggleScale);
+sw.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleScale();} });
+
+// initial + auto refresh
+load();
+state.timer=setInterval(load, 30000);
+</script>
+</body>
+</html>
